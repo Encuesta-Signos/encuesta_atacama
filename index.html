@@ -186,9 +186,67 @@
     .pulse-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,74,153,.2); }
     .pulse-btn:focus-visible { outline: 2px solid var(--signos-deep); outline-offset: 3px; }
     footer { text-align: center; padding: .38rem .75rem .55rem; color: #6b7284; font-size: .74rem; }
+
+    /* ── Password gate ── */
+    .auth-screen {
+      position: fixed; inset: 0; z-index: 1200;
+      display: flex; align-items: center; justify-content: center;
+      padding: 1.25rem;
+      background: linear-gradient(155deg, var(--signos-deep) 0%, var(--signos-navy) 45%, #1e5aab 100%);
+    }
+    .auth-screen--done { display: none; }
+    .auth-card {
+      width: min(100%, 22rem); padding: 1.35rem 1.25rem 1.2rem;
+      border-radius: var(--radius); background: rgba(255,255,255,.97);
+      box-shadow: 0 12px 36px rgba(0,36,80,.28); text-align: center;
+    }
+    .auth-card img { height: clamp(28px, 5vw, 40px); width: auto; margin-bottom: .65rem; }
+    .auth-card h1 {
+      margin: 0 0 .35rem; font-family: Montserrat,system-ui,sans-serif;
+      font-size: 1.05rem; color: var(--signos-deep);
+    }
+    .auth-card p { margin: 0 0 .85rem; font-size: .84rem; color: #4b5569; line-height: 1.45; }
+    .auth-card label {
+      display: block; text-align: left; font-size: .72rem; font-weight: 700;
+      letter-spacing: .06em; text-transform: uppercase; color: var(--signos-purple);
+      margin-bottom: .28rem;
+    }
+    .auth-card input[type="password"] {
+      width: 100%; padding: .55rem .65rem; border-radius: 8px;
+      border: 1px solid rgba(0,74,153,.22); font: inherit; font-size: .95rem;
+    }
+    .auth-card input[type="password"]:focus {
+      outline: 2px solid rgba(41,227,241,.55); outline-offset: 2px;
+    }
+    .auth-card button {
+      margin-top: .65rem; width: 100%; padding: .55rem .75rem;
+      border: none; border-radius: 999px; font: inherit; font-weight: 700;
+      font-size: .88rem; color: #fff; cursor: pointer;
+      background: linear-gradient(90deg, var(--signos-purple), var(--signos-cyan));
+      box-shadow: 0 4px 14px rgba(138,86,195,.32);
+    }
+    .auth-card button:hover { filter: brightness(1.04); }
+    #auth-error { margin-top: .45rem; font-size: .78rem; color: #8b2c2c; text-align: left; }
+    #app:not(.app--ready) { visibility: hidden; pointer-events: none; }
   </style>
 </head>
 <body class="has-deck-nav">
+  <!-- Password gate -->
+  <div id="auth-screen" class="auth-screen" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <img src="assets/logo-signos.png" alt="SIGNOS analytics" width="160" height="36" decoding="async" />
+      <h1 id="auth-title">Acceso restringido</h1>
+      <p>Introduzca la contraseña para ver la encuesta.</p>
+      <form id="auth-form" autocomplete="off">
+        <label for="auth-pass">Contraseña</label>
+        <input id="auth-pass" name="pass" type="password" required autocomplete="current-password" />
+        <button type="submit">Entrar</button>
+        <p id="auth-error" hidden></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" hidden>
   <div class="sticky-head sticky-head--compact">
     <nav class="toc" aria-label="Índice"><div class="inner"><strong style="margin-right:.35rem;color:var(--dk)">Ir a:</strong><a href="#portada">Portada</a><a href="#metodologia">Metodología</a><a href="#evolucion">Evolución</a><a href="#problemas">Problemas</a><a href="#gore">GORE</a><a href="#gobernador">Gobernador</a><a href="#razones">Razones</a><a href="#gob-segmento">Segm.</a><a href="#atributos">Atributos</a><a href="#buses">Buses</a><a href="#mejoras-buses">Mejoras</a><a href="#chicardini">Chicardini</a><a href="#judicial">Judicial</a><a href="#evolucion-caldera">Caldera Ev.</a><a href="#gobernador-caldera">Caldera Gob.</a><a href="#vargas-alcalde-caldera">Caldera Alcalde</a><a href="#positivos">Ejes +</a><a href="#negativos">Ejes −</a><a href="#radar">Radar</a></div></nav>
   </div>
@@ -451,7 +509,54 @@
 
   </main>
   <footer>Documento fuente: encuesta vargas.docx · Presentación web estática.</footer>
+  </div>
   <script>
+/* ── Password gate ── */
+(function() {
+  var STORAGE_KEY = "encuesta_atacama_auth_v1";
+  var PASSWORD_SHA256_HEX = "b572b0f48606cc092630abe6046fb22e3583f6ce51bbf19731e3003a73204292";
+  var screen = document.getElementById("auth-screen");
+  var app = document.getElementById("app");
+  var form = document.getElementById("auth-form");
+  var input = document.getElementById("auth-pass");
+  var err = document.getElementById("auth-error");
+  if (!screen || !app || !form || !input) return;
+  function unlock() {
+    screen.classList.add("auth-screen--done");
+    screen.setAttribute("aria-hidden", "true");
+    app.classList.add("app--ready");
+    app.removeAttribute("hidden");
+  }
+  function showError(msg) { if (!err) return; err.textContent = msg; err.hidden = false; }
+  function clearError() { if (!err) return; err.textContent = ""; err.hidden = true; }
+  function sha256Hex(text) {
+    var enc = new TextEncoder();
+    return crypto.subtle.digest("SHA-256", enc.encode(text)).then(function(buf) {
+      return Array.from(new Uint8Array(buf)).map(function(b) { return b.toString(16).padStart(2, "0"); }).join("");
+    });
+  }
+  if (sessionStorage.getItem(STORAGE_KEY) === "1") { unlock(); return; }
+  form.addEventListener("submit", function(e) {
+    e.preventDefault();
+    clearError();
+    var value = (input.value || "").trim();
+    if (!value) { showError("Ingrese la contraseña."); return; }
+    sha256Hex(value).then(function(hex) {
+      if (hex === PASSWORD_SHA256_HEX) {
+        sessionStorage.setItem(STORAGE_KEY, "1");
+        unlock();
+        input.value = "";
+      } else {
+        showError("Contraseña incorrecta.");
+        input.select();
+      }
+    }).catch(function() {
+      showError("No se pudo verificar la contraseña en este navegador.");
+    });
+  });
+})();
+
+/* ── Scroll animations ── */
 (function() {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) {
